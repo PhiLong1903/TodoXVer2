@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "Task": {
+      "title": "Task",
+      "description": "A personal task owned by an authenticated TodoX user with subtasks, notes, recurrence, Kanban column, soft-delete trash timestamp, Pomodoro tracking, priority, due date, tags, and manual sort order.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the task owner",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Task title text",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "description": "Detailed task description or notes",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"],
+          "description": "Completion state of the task"
+        },
+        "boardColumn": {
+          "type": "string",
+          "enum": ["todo", "in_progress", "done"],
+          "description": "Kanban workflow column"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Task priority level"
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "daily", "weekly", "monthly"],
+          "description": "Automatic repeat cadence upon completion"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 short category tags (1-24 chars each)"
+        },
+        "subtasks": {
+          "type": "array",
+          "description": "Up to 10 bounded subtask checklist items ({ id, title, done })"
+        },
+        "order": {
+          "type": "number",
+          "description": "Numeric order index for drag-and-drop manual sorting"
+        },
+        "dueAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional deadline timestamp (null if unset)"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when task was completed (null if active)"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Soft-delete timestamp when task is in Trash (null if active)"
+        },
+        "focusMinutes": {
+          "type": "number",
+          "description": "Cumulative Pomodoro focus minutes logged on this task"
+        },
+        "pomodoroCount": {
+          "type": "number",
+          "description": "Cumulative completed Pomodoro sessions logged on this task"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "status",
+        "priority",
+        "tags",
+        "order",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Personal workspace settings for theme mode and deadline reminder notifications.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the preferences owner",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Preferred UI color theme"
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether browser deadline reminders are enabled"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "theme",
+        "notificationsEnabled",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": {
+        "$ref": "#/entities/Task"
+      },
+      "description": "Private personal tasks collection scoped strictly to the owning user"
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "Private user workspace preferences document (settings)"
+    }
+  }
+}

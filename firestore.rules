@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidTagItem(tag) {
+      return tag is string && tag.size() >= 1 && tag.size() <= 24;
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list
+        && tags.size() <= 5
+        && (tags.size() < 1 || isValidTagItem(tags[0]))
+        && (tags.size() < 2 || isValidTagItem(tags[1]))
+        && (tags.size() < 3 || isValidTagItem(tags[2]))
+        && (tags.size() < 4 || isValidTagItem(tags[3]))
+        && (tags.size() < 5 || isValidTagItem(tags[4]));
+    }
+
+    function isValidSubtaskItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'title', 'done'])
+        && item.keys().hasOnly(['id', 'title', 'done'])
+        && isValidId(item.id)
+        && item.title is string
+        && item.title.size() >= 1
+        && item.title.size() <= 140
+        && item.done is bool;
+    }
+
+    function isValidSubtasksList(subtasks) {
+      return subtasks is list
+        && subtasks.size() <= 10
+        && (subtasks.size() < 1 || isValidSubtaskItem(subtasks[0]))
+        && (subtasks.size() < 2 || isValidSubtaskItem(subtasks[1]))
+        && (subtasks.size() < 3 || isValidSubtaskItem(subtasks[2]))
+        && (subtasks.size() < 4 || isValidSubtaskItem(subtasks[3]))
+        && (subtasks.size() < 5 || isValidSubtaskItem(subtasks[4]))
+        && (subtasks.size() < 6 || isValidSubtaskItem(subtasks[5]))
+        && (subtasks.size() < 7 || isValidSubtaskItem(subtasks[6]))
+        && (subtasks.size() < 8 || isValidSubtaskItem(subtasks[7]))
+        && (subtasks.size() < 9 || isValidSubtaskItem(subtasks[8]))
+        && (subtasks.size() < 10 || isValidSubtaskItem(subtasks[9]));
+    }
+
+    function isValidTask(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'status', 'priority', 'tags',
+          'order', 'dueAt', 'completedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'status', 'priority', 'tags',
+          'order', 'dueAt', 'completedAt', 'createdAt', 'updatedAt',
+          'notes', 'subtasks', 'recurrence', 'boardColumn',
+          'deletedAt', 'focusMinutes', 'pomodoroCount'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.status in ['active', 'completed']
+        && data.priority in ['high', 'medium', 'low']
+        && isValidTagsList(data.tags)
+        && data.order is number
+        && data.order >= -1000000
+        && data.order <= 10000000000000
+        && (data.dueAt == null || data.dueAt is timestamp)
+        && (data.completedAt == null || data.completedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('subtasks' in data) || isValidSubtasksList(data.subtasks))
+        && (!('recurrence' in data) || data.recurrence in ['none', 'daily', 'weekly', 'monthly'])
+        && (!('boardColumn' in data) || data.boardColumn in ['todo', 'in_progress', 'done'])
+        && (!('deletedAt' in data) || (data.deletedAt == null || data.deletedAt is timestamp))
+        && (!('focusMinutes' in data) || (data.focusMinutes is number && data.focusMinutes >= 0 && data.focusMinutes <= 100000))
+        && (!('pomodoroCount' in data) || (data.pomodoroCount is number && data.pomodoroCount >= 0 && data.pomodoroCount <= 100000));
+    }
+
+    function isCompleteTaskAction() {
+      return existing().status == 'active'
+        && incoming().status == 'completed'
+        && incoming().completedAt == request.time
+        && (!('boardColumn' in incoming()) || incoming().boardColumn == 'done')
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'boardColumn', 'updatedAt']);
+    }
+
+    function isReopenTaskAction() {
+      return existing().status == 'completed'
+        && incoming().status == 'active'
+        && incoming().completedAt == null
+        && (!('boardColumn' in incoming()) || incoming().boardColumn in ['todo', 'in_progress'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'boardColumn', 'updatedAt']);
+    }
+
+    function isBoardMoveAction() {
+      return existing().status == 'active'
+        && incoming().status == 'active'
+        && incoming().boardColumn in ['todo', 'in_progress']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['boardColumn', 'updatedAt']);
+    }
+
+    function isEditTaskDetailsAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'title', 'priority', 'dueAt', 'tags', 'notes', 'subtasks', 'recurrence', 'updatedAt'
+      ]);
+    }
+
+    function isRescheduleDueAtAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['dueAt', 'updatedAt']);
+    }
+
+    function isReorderTaskAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt']);
+    }
+
+    function isSoftDeleteAction() {
+      return incoming().deletedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt']);
+    }
+
+    function isRestoreAction() {
+      return incoming().deletedAt == null
+        && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt']);
+    }
+
+    function isLogFocusAction() {
+      return incoming().focusMinutes is number
+        && incoming().pomodoroCount is number
+        && (!('focusMinutes' in existing()) || incoming().focusMinutes >= existing().focusMinutes)
+        && (!('pomodoroCount' in existing()) || incoming().pomodoroCount >= existing().pomodoroCount)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['focusMinutes', 'pomodoroCount', 'updatedAt']);
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.keys().hasAll(['ownerId', 'theme', 'notificationsEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'theme', 'notificationsEnabled', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.theme in ['dark', 'light']
+        && data.notificationsEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/tasks/{taskId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(taskId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(taskId)
+        && isValidTask(incoming(), userId)
+        && incoming().keys().hasAll([
+          'notes', 'subtasks', 'recurrence', 'boardColumn',
+          'deletedAt', 'focusMinutes', 'pomodoroCount'
+        ])
+        && incoming().status == 'active'
+        && incoming().completedAt == null
+        && incoming().deletedAt == null
+        && incoming().boardColumn in ['todo', 'in_progress']
+        && incoming().focusMinutes == 0
+        && incoming().pomodoroCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(taskId)
+        && isValidTask(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isCompleteTaskAction()
+          || isReopenTaskAction()
+          || isBoardMoveAction()
+          || isEditTaskDetailsAction()
+          || isRescheduleDueAtAction()
+          || isReorderTaskAction()
+          || isSoftDeleteAction()
+          || isRestoreAction()
+          || isLogFocusAction()
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(taskId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isVerifiedOwner(userId) && prefId == 'settings';
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && prefId == 'settings'
+        && isValidPreferences(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && prefId == 'settings'
+        && isValidPreferences(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'notificationsEnabled', 'updatedAt']);
+
+      allow delete: if isVerifiedOwner(userId) && prefId == 'settings';
+    }
+  }
+}

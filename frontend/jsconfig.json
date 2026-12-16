@@ -1,0 +1,11 @@
+//đoạn mã cho phép sử dụng dấu @ khi import
+{
+  "compilerOptions": {
+    "baseUrl": "./src",
+    "paths": {
+      "@/*": ["*"]
+    },
+    "jsx": "react-jsx"
+  },
+  "include": ["src"]
+}

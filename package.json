@@ -1,0 +1,21 @@
+{
+  "name": "todox",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "npm run build:frontend && node backend/src/server.js",
+    "build": "npm run build:frontend",
+    "build:frontend": "npm run build --workspace=frontend",
+    "start": "node backend/src/server.js",
+    "lint": "npm run lint --workspace=frontend"
+  },
+  "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "firebase": "^13.4.0"
+  }
+}
