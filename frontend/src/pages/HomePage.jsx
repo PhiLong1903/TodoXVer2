@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
+import { Crown, LayoutTemplate } from "lucide-react";
 import { toast } from "sonner";
 import AddTask from "@/components/AddTask";
 import AnalyticsView from "@/components/AnalyticsView";
@@ -14,8 +16,13 @@ import TaskDetailDialog from "@/components/TaskDetailDialog";
 import TaskList from "@/components/TaskList";
 import TaskListPagination from "@/components/TaskListPagination";
 import TrashView from "@/components/TrashView";
+import UnverifiedEmailBanner from "@/components/UnverifiedEmailBanner";
+import { LockedAccountView } from "@/components/ProtectedRoute";
 import WorkspaceToolbar from "@/components/WorkspaceToolbar";
+import VipUpgradeModal from "@/components/VipUpgradeModal";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 import { useAnalyticsMetrics } from "@/hooks/useAnalyticsMetrics";
 import {
   isTaskDueSoon,
@@ -23,32 +30,28 @@ import {
   useDeadlineReminders,
 } from "@/hooks/useDeadlineReminders";
 import { usePomodoroTimer } from "@/hooks/usePomodoroTimer";
-import { PriorityConfig, visibleTaskLimit } from "@/lib/data";
+import { PriorityConfig, TopNavViews, visibleTaskLimit } from "@/lib/data";
+import {
+  FREE_ACTIVE_TASK_LIMIT,
+  hasVipAccess,
+  isAccountLocked,
+} from "@/lib/userService";
+import { cn } from "@/lib/utils";
 import { exportTasksToCSV, exportTasksToJSON } from "@/lib/exportTasks";
 import {
   createTaskRecord,
   deleteTaskRecord,
   emptyTrashBatch,
-  loadUserPreferences,
   logPomodoroFocusRecord,
   moveTaskBoardColumn,
   reorderTasksBatch,
   rescheduleTaskDueAt,
   restoreTaskRecord,
-  saveUserPreferences,
   softDeleteTaskRecord,
   subscribeUserTasks,
   toggleTaskStatusRecord,
   updateTaskDetailsRecord,
 } from "@/lib/taskService";
-
-function getInitialTheme() {
-  try {
-    return localStorage.getItem("todox-theme") === "light" ? "light" : "dark";
-  } catch {
-    return "dark";
-  }
-}
 
 function getDateBoundary(dateQuery) {
   const now = new Date();
@@ -75,15 +78,29 @@ function formatPomodoroClock(totalSeconds) {
 }
 
 const HomePage = () => {
-  const { user, authReady, signingIn, signInWithGoogle, signOutUser } =
-    useAuth();
+  const {
+    user,
+    role,
+    status,
+    isEmailVerified,
+    authReady,
+    profileLoading,
+    signingIn,
+    signInWithGoogle,
+    signOutUser,
+    resendVerificationEmail,
+    refreshAuthSession,
+  } = useAuth();
 
+  const {
+    theme,
+    toggleTheme: handleToggleTheme,
+    notificationsEnabled,
+    setNotifications,
+  } = useTheme();
   const [tasks, setTasks] = useState([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [fatalError, setFatalError] = useState(null);
-
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
 
   const [workspaceMode, setWorkspaceMode] = useState("list");
   const [activeNavView, setActiveNavView] = useState("all");
@@ -96,6 +113,12 @@ const HomePage = () => {
   const [page, setPage] = useState(1);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [detailTaskId, setDetailTaskId] = useState(null);
+  const [vipModal, setVipModal] = useState({ open: false, featureName: "" });
+
+  const isVip = hasVipAccess(role);
+  const openVipModal = (featureName = "") => {
+    setVipModal({ open: true, featureName });
+  };
 
   const addTaskInputRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -105,42 +128,7 @@ const HomePage = () => {
   }
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-    try {
-      localStorage.setItem("todox-theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
-
-  useEffect(() => {
-    if (!authReady || !user?.uid) {
-      return;
-    }
-
-    let cancelled = false;
-    loadUserPreferences(user.uid)
-      .then((prefs) => {
-        if (cancelled || !prefs) return;
-        setTheme(prefs.theme);
-        setNotificationsEnabled(prefs.notificationsEnabled);
-      })
-      .catch((err) => {
-        console.error("Load preferences failed:", err);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, user?.uid]);
-
-  useEffect(() => {
-    if (!authReady || !user?.uid) {
+    if (!authReady || !user?.uid || !isEmailVerified || isAccountLocked(status)) {
       return;
     }
 
@@ -159,7 +147,7 @@ const HomePage = () => {
     );
 
     return () => unsubscribe();
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, isEmailVerified, status]);
 
   const activeWorkspaceTasks = useMemo(
     () => tasks.filter((t) => !t.deletedAt),
@@ -201,17 +189,6 @@ const HomePage = () => {
     },
   });
 
-  const handleToggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
-    if (user?.uid) {
-      saveUserPreferences(user.uid, {
-        theme: nextTheme,
-        notificationsEnabled,
-      }).catch((err) => console.error("Save theme pref failed:", err));
-    }
-  };
-
   const handleToggleNotifications = async () => {
     const nextValue = !notificationsEnabled;
     if (nextValue && typeof window !== "undefined" && "Notification" in window) {
@@ -229,16 +206,10 @@ const HomePage = () => {
       }
     }
 
-    setNotificationsEnabled(nextValue);
+    setNotifications(nextValue);
     toast.success(
       nextValue ? "Đã bật nhắc nhở hạn chót." : "Đã tắt nhắc nhở hạn chót."
     );
-    if (user?.uid) {
-      saveUserPreferences(user.uid, {
-        theme,
-        notificationsEnabled: nextValue,
-      }).catch((err) => console.error("Save notification pref failed:", err));
-    }
   };
 
   useEffect(() => {
@@ -292,17 +263,14 @@ const HomePage = () => {
         setPage(1);
       } else if (event.key.toLowerCase() === "p") {
         event.preventDefault();
+        if (!isVip) {
+          openVipModal("Bộ đếm tập trung Pomodoro");
+          return;
+        }
         pomodoro.setIsOpen((prev) => !prev);
       } else if (event.key.toLowerCase() === "t") {
         event.preventDefault();
-        const nextTheme = theme === "dark" ? "light" : "dark";
-        setTheme(nextTheme);
-        if (user?.uid) {
-          saveUserPreferences(user.uid, {
-            theme: nextTheme,
-            notificationsEnabled,
-          }).catch(() => {});
-        }
+        handleToggleTheme();
       } else if (event.key === "?") {
         event.preventDefault();
         setShortcutsOpen((prev) => !prev);
@@ -313,10 +281,10 @@ const HomePage = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     user,
+    isVip,
     shortcutsOpen,
     detailTaskId,
-    theme,
-    notificationsEnabled,
+    handleToggleTheme,
     workspaceMode,
     pomodoro,
   ]);
@@ -337,6 +305,7 @@ const HomePage = () => {
   );
 
   const activeCount = activeTasksList.length;
+  const taskQuotaReached = !isVip && activeCount >= FREE_ACTIVE_TASK_LIMIT;
 
   const completeCount = useMemo(
     () => activeWorkspaceTasks.filter((t) => t.status === "completed").length,
@@ -476,7 +445,15 @@ const HomePage = () => {
     tags,
     subtasks = [],
   }) => {
-    if (!user?.uid) return;
+    if (!user?.uid) return false;
+    if (!isEmailVerified) {
+      toast.info("Vui lòng xác thực địa chỉ email trước khi thêm công việc.");
+      return false;
+    }
+    if (!isVip && activeCount >= FREE_ACTIVE_TASK_LIMIT) {
+      openVipModal("Không giới hạn số lượng công việc đang làm");
+      return false;
+    }
     const minOrder =
       activeWorkspaceTasks.length > 0
         ? Math.min(...activeWorkspaceTasks.map((t) => t.order || 0))
@@ -485,18 +462,27 @@ const HomePage = () => {
       title,
       notes,
       priority,
-      recurrence,
+      recurrence: isVip ? recurrence : "none",
       dueAt,
       tags,
-      subtasks,
+      subtasks: isVip ? subtasks : [],
       boardColumn: "todo",
       order: minOrder - 1,
     });
     toast.success(`Đã thêm công việc "${title}"`);
+    return true;
   };
 
   const handleQuickCreateForDate = async (title, dueDate) => {
     if (!user?.uid) return;
+    if (!isEmailVerified) {
+      toast.info("Vui lòng xác thực địa chỉ email trước khi thêm công việc.");
+      return;
+    }
+    if (!isVip && activeCount >= FREE_ACTIVE_TASK_LIMIT) {
+      openVipModal("Không giới hạn số lượng công việc đang làm");
+      return;
+    }
     try {
       const minOrder =
         activeWorkspaceTasks.length > 0
@@ -725,18 +711,26 @@ const HomePage = () => {
   };
 
   const handleExportCsv = () => {
+    if (!isVip) {
+      openVipModal("Xuất dữ liệu CSV");
+      return;
+    }
     if (filteredAndSortedTasks.length === 0) return;
     exportTasksToCSV(filteredAndSortedTasks);
     toast.success(`Đã xuất ${filteredAndSortedTasks.length} công việc ra CSV.`);
   };
 
   const handleExportJson = () => {
+    if (!isVip) {
+      openVipModal("Xuất dữ liệu JSON");
+      return;
+    }
     if (filteredAndSortedTasks.length === 0) return;
     exportTasksToJSON(filteredAndSortedTasks);
     toast.success(`Đã xuất ${filteredAndSortedTasks.length} công việc ra JSON.`);
   };
 
-  if (!authReady) {
+  if (!authReady || profileLoading) {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
         <div className="w-full max-w-md space-y-3">
@@ -758,12 +752,23 @@ const HomePage = () => {
     );
   }
 
+  if (isAccountLocked(status)) {
+    return (
+      <LockedAccountView
+        email={user.email}
+        onLogout={() => {
+          setTasks([]);
+          signOutUser();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <Header
         user={user}
-        activeNavView={activeNavView}
-        onSelectNavView={handleSelectNavView}
+        role={role}
         onSignOut={() => {
           setTasks([]);
           signOutUser();
@@ -771,7 +776,75 @@ const HomePage = () => {
       />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {!isEmailVerified && (
+          <UnverifiedEmailBanner
+            email={user.email}
+            onResend={resendVerificationEmail}
+            onRefresh={refreshAuthSession}
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
+          <div
+            role="tablist"
+            aria-label="Lọc nhanh theo hạn chót"
+            className="flex items-center gap-5 overflow-x-auto"
+          >
+            {TopNavViews.map((item) => {
+              const isActive = activeNavView === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleSelectNavView(item.value)}
+                  className={cn(
+                    "text-sm py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer",
+                    isActive
+                      ? "border-primary text-foreground font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {!isVip && (
+              <Link
+                to="/upgrade"
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border transition-colors whitespace-nowrap shrink-0",
+                  taskQuotaReached
+                    ? "border-destructive/40 text-destructive hover:bg-destructive/5"
+                    : "border-border text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                )}
+              >
+                <Crown className="size-3.5 text-[hsl(var(--warning))] shrink-0" />
+                <span className="font-mono tabular-nums">
+                  {activeCount}/{FREE_ACTIVE_TASK_LIMIT} việc đang làm
+                </span>
+              </Link>
+            )}
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs whitespace-nowrap shrink-0"
+            >
+              <Link to="/templates">
+                <LayoutTemplate className="size-3.5" />
+                <span>Mẫu công việc</span>
+              </Link>
+            </Button>
+          </div>
+        </div>
         <WorkspaceToolbar
+          isVip={isVip}
+          onRequireVip={openVipModal}
           workspaceMode={workspaceMode}
           onSelectWorkspaceMode={setWorkspaceMode}
           trashCount={trashedTasks.length}
@@ -792,20 +865,22 @@ const HomePage = () => {
           totalExportCount={filteredAndSortedTasks.length}
         />
 
-        <PomodoroTimerBar
-          isOpen={pomodoro.isOpen}
-          onClose={() => pomodoro.setIsOpen(false)}
-          mode={pomodoro.mode}
-          onSelectMode={pomodoro.selectMode}
-          isRunning={pomodoro.isRunning}
-          secondsLeft={pomodoro.secondsLeft}
-          onToggleRunning={pomodoro.toggleRunning}
-          onReset={pomodoro.resetTimer}
-          onFinishEarly={pomodoro.finishFocusEarly}
-          attachedTaskId={pomodoro.attachedTaskId}
-          onAttachTask={pomodoro.setAttachedTaskId}
-          activeTasks={activeTasksList}
-        />
+        {isVip && (
+          <PomodoroTimerBar
+            isOpen={pomodoro.isOpen}
+            onClose={() => pomodoro.setIsOpen(false)}
+            mode={pomodoro.mode}
+            onSelectMode={pomodoro.selectMode}
+            isRunning={pomodoro.isRunning}
+            secondsLeft={pomodoro.secondsLeft}
+            onToggleRunning={pomodoro.toggleRunning}
+            onReset={pomodoro.resetTimer}
+            onFinishEarly={pomodoro.finishFocusEarly}
+            attachedTaskId={pomodoro.attachedTaskId}
+            onAttachTask={pomodoro.setAttachedTaskId}
+            activeTasks={activeTasksList}
+          />
+        )}
 
         {(workspaceMode === "list" ||
           workspaceMode === "kanban" ||
@@ -814,6 +889,9 @@ const HomePage = () => {
             onCreateTask={handleCreateTask}
             inputRef={addTaskInputRef}
             availableTags={availableTags}
+            isVip={isVip}
+            onRequireVip={openVipModal}
+            taskQuotaReached={taskQuotaReached}
           />
         )}
 
@@ -877,7 +955,13 @@ const HomePage = () => {
               onToggleStatus={handleToggleStatus}
               onToggleSubtask={handleToggleSubtask}
               onOpenDetail={(task) => setDetailTaskId(task._id)}
-              onStartPomodoro={(taskId) => pomodoro.startForTask(taskId)}
+              onStartPomodoro={(taskId) => {
+                if (!isVip) {
+                  openVipModal("Bộ đếm tập trung Pomodoro");
+                  return;
+                }
+                pomodoro.startForTask(taskId);
+              }}
               onDeleteTask={handleSoftDeleteTask}
               onTagClick={(tag) => {
                 setTagFilter(tag);
@@ -895,7 +979,7 @@ const HomePage = () => {
           </>
         )}
 
-        {workspaceMode === "kanban" && (
+        {isVip && workspaceMode === "kanban" && (
           <KanbanBoardView
             tasks={activeWorkspaceTasks}
             nowMs={nowMs}
@@ -909,7 +993,7 @@ const HomePage = () => {
           />
         )}
 
-        {workspaceMode === "calendar" && (
+        {isVip && workspaceMode === "calendar" && (
           <CalendarView
             tasks={activeWorkspaceTasks}
             nowMs={nowMs}
@@ -919,7 +1003,7 @@ const HomePage = () => {
           />
         )}
 
-        {workspaceMode === "analytics" && (
+        {isVip && workspaceMode === "analytics" && (
           <AnalyticsView metrics={analyticsMetrics} />
         )}
 
@@ -944,14 +1028,47 @@ const HomePage = () => {
         onOpenChange={(isOpen) => {
           if (!isOpen) setDetailTaskId(null);
         }}
-        onSaveDetails={handleUpdateDetails}
-        onStartPomodoro={(taskId) => pomodoro.startForTask(taskId)}
+        onSaveDetails={async (taskId, details) => {
+          if (!isVip) {
+            const existing = tasks.find((t) => t._id === taskId);
+            const triedRecurrence =
+              details.recurrence !== "none" &&
+              details.recurrence !== (existing?.recurrence || "none");
+            const triedSubtasks =
+              JSON.stringify(details.subtasks || []) !==
+              JSON.stringify(existing?.subtasks || []);
+            if (triedRecurrence || triedSubtasks) {
+              openVipModal(
+                triedRecurrence
+                  ? "Công việc lặp lại định kỳ"
+                  : "Danh sách công việc con (subtasks)"
+              );
+              return;
+            }
+          }
+          await handleUpdateDetails(taskId, details);
+        }}
+        onStartPomodoro={(taskId) => {
+          if (!isVip) {
+            openVipModal("Bộ đếm tập trung Pomodoro");
+            return;
+          }
+          pomodoro.startForTask(taskId);
+        }}
         onMoveToTrash={handleSoftDeleteTask}
       />
 
       <KeyboardShortcutsDialog
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
+      />
+
+      <VipUpgradeModal
+        open={vipModal.open}
+        onOpenChange={(isOpen) =>
+          setVipModal((prev) => ({ ...prev, open: isOpen }))
+        }
+        featureName={vipModal.featureName}
       />
     </div>
   );

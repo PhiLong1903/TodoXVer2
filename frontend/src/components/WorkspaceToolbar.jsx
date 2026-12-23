@@ -11,6 +11,7 @@ import {
   Kanban,
   Keyboard,
   List,
+  Lock,
   Moon,
   Sun,
   Trash2,
@@ -32,7 +33,11 @@ const MODE_ICONS = {
   trash: Trash2,
 };
 
+const VIP_MODES = new Set(["kanban", "calendar", "analytics"]);
+
 const WorkspaceToolbar = ({
+  isVip = false,
+  onRequireVip,
   workspaceMode,
   onSelectWorkspaceMode,
   trashCount,
@@ -68,22 +73,34 @@ const WorkspaceToolbar = ({
           {WorkspaceModes.map((m) => {
             const Icon = MODE_ICONS[m.value] || List;
             const isActive = workspaceMode === m.value;
+            const locked = !isVip && VIP_MODES.has(m.value);
             return (
               <button
                 key={m.value}
                 role="tab"
                 aria-selected={isActive}
                 type="button"
-                onClick={() => onSelectWorkspaceMode(m.value)}
+                onClick={() => {
+                  if (locked) {
+                    onRequireVip?.(`Chế độ xem ${m.label}`);
+                    return;
+                  }
+                  onSelectWorkspaceMode(m.value);
+                }}
                 className={cn(
                   "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer",
                   isActive
                     ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    : locked
+                      ? "text-muted-foreground/75 hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Icon className="size-3.5 shrink-0" />
                 <span>{m.label}</span>
+                {locked && (
+                  <Lock className="size-3 text-[hsl(var(--warning))] shrink-0" />
+                )}
                 {m.value === "trash" && trashCount > 0 && (
                   <span className="font-mono tabular-nums text-[11px] text-muted-foreground">
                     ({trashCount})
@@ -99,9 +116,15 @@ const WorkspaceToolbar = ({
             type="button"
             variant={pomodoroOpen || pomodoroRunning ? "secondary" : "ghost"}
             size="sm"
-            onClick={onTogglePomodoro}
+            onClick={() => {
+              if (!isVip) {
+                onRequireVip?.("Bộ đếm tập trung Pomodoro");
+                return;
+              }
+              onTogglePomodoro();
+            }}
             className="gap-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Mở hoặc ẩn bộ đếm tập trung Pomodoro"
+            title="Mở hoặc ẩn bộ đếm tập trung Pomodoro (VIP)"
           >
             <Flame
               className={cn(
@@ -112,6 +135,9 @@ const WorkspaceToolbar = ({
             <span className="font-mono tabular-nums">
               {pomodoroRunning ? `Pomodoro ${pomodoroClock}` : "Pomodoro"}
             </span>
+            {!isVip && (
+              <Lock className="size-3 text-[hsl(var(--warning))] shrink-0" />
+            )}
           </Button>
 
           <Button
@@ -135,44 +161,58 @@ const WorkspaceToolbar = ({
             )}
           </Button>
 
-          <Popover open={exportOpen} onOpenChange={setExportOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={totalExportCount === 0}
-                className="gap-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="size-3.5" />
-                <span>Xuất dữ liệu</span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-48 p-1.5">
-              <div className="flex flex-col gap-1">
-                <button
+          {isVip ? (
+            <Popover open={exportOpen} onOpenChange={setExportOpen}>
+              <PopoverTrigger asChild>
+                <Button
                   type="button"
-                  onClick={() => {
-                    onExportCsv();
-                    setExportOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs rounded-md hover:bg-accent text-foreground transition-colors cursor-pointer"
+                  variant="ghost"
+                  size="sm"
+                  disabled={totalExportCount === 0}
+                  className="gap-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Xuất định dạng CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onExportJson();
-                    setExportOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs rounded-md hover:bg-accent text-foreground transition-colors cursor-pointer"
-                >
-                  Xuất định dạng JSON
-                </button>
-              </div>
-            </PopoverContent>
-          </Popover>
+                  <Download className="size-3.5" />
+                  <span>Xuất dữ liệu</span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-48 p-1.5">
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportCsv();
+                      setExportOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs rounded-md hover:bg-accent text-foreground transition-colors cursor-pointer"
+                  >
+                    Xuất định dạng CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportJson();
+                      setExportOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs rounded-md hover:bg-accent text-foreground transition-colors cursor-pointer"
+                  >
+                    Xuất định dạng JSON
+                  </button>
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onRequireVip?.("Xuất dữ liệu CSV / JSON")}
+              className="gap-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              <span>Xuất dữ liệu</span>
+              <Lock className="size-3 text-[hsl(var(--warning))] shrink-0" />
+            </Button>
+          )}
 
           <Button
             type="button"

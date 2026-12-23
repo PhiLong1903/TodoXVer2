@@ -24,10 +24,99 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'longlong1234nt@gmail.com';
+    }
+
+    function isAccountDisabled(uid) {
+      return exists(userDocPath(uid))
+        && get(userDocPath(uid)).data.status in ['locked', 'disabled'];
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(userDocPath(request.auth.uid))
+          && get(userDocPath(request.auth.uid)).data.role == 'admin'
+          && get(userDocPath(request.auth.uid)).data.status == 'active'
+        );
+    }
+
+    function isActiveStaff() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.role == 'user'
+        && get(userDocPath(request.auth.uid)).data.status == 'active';
+    }
+
     function isVerifiedOwner(userId) {
       return isSignedIn()
         && request.auth.uid == userId
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && !isAccountDisabled(userId);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'role', 'status', 'vipPlan', 'vipApprovedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.fullName is string
+        && data.fullName.size() >= 1
+        && data.fullName.size() <= 120
+        && data.role in ['admin', 'user', 'vip', 'customer']
+        && data.status in ['active', 'locked', 'disabled']
+        && (!('vipPlan' in data) || data.vipPlan == null || data.vipPlan in ['monthly', 'yearly'])
+        && (!('vipApprovedAt' in data) || data.vipApprovedAt == null || data.vipApprovedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffTask(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'status', 'priority',
+          'assigneeId', 'assigneeName', 'createdBy',
+          'dueAt', 'staffNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'status', 'priority',
+          'assigneeId', 'assigneeName', 'createdBy',
+          'dueAt', 'staffNote', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.status in ['pending', 'in_progress', 'completed']
+        && data.priority in ['high', 'medium', 'low']
+        && isValidId(data.assigneeId)
+        && data.assigneeName is string
+        && data.assigneeName.size() >= 1
+        && data.assigneeName.size() <= 120
+        && isValidId(data.createdBy)
+        && (data.dueAt == null || data.dueAt is timestamp)
+        && data.staffNote is string
+        && data.staffNote.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidTagItem(tag) {
@@ -172,6 +261,223 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUpgradeRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'plan', 'price', 'reason',
+          'status', 'reviewNote', 'reviewedBy', 'approvedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'plan', 'price', 'reason',
+          'status', 'reviewNote', 'reviewedBy', 'approvedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.plan in ['monthly', 'yearly']
+        && data.price is number
+        && ((data.plan == 'monthly' && data.price == 49000) || (data.plan == 'yearly' && data.price == 399000))
+        && data.reason is string
+        && data.reason.size() <= 600
+        && data.status in ['pending', 'recommended', 'approved', 'rejected']
+        && data.reviewNote is string
+        && data.reviewNote.size() <= 600
+        && (data.reviewedBy == null || isValidId(data.reviewedBy))
+        && (data.approvedBy == null || isValidId(data.approvedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'userRole', 'subject', 'category',
+          'message', 'priority', 'status', 'staffReply', 'handledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userRole', 'subject', 'category',
+          'message', 'priority', 'status', 'staffReply', 'handledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.userRole in ['customer', 'vip', 'user', 'admin']
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 160
+        && data.category in ['bug', 'feature', 'account', 'vip', 'other']
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 2000
+        && data.priority in ['high', 'medium', 'low']
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && data.staffReply is string
+        && data.staffReply.size() <= 2000
+        && (data.handledBy == null || isValidId(data.handledBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTemplateTaskItem(item) {
+      return item is map
+        && item.keys().hasAll(['title', 'priority', 'tags', 'notes'])
+        && item.keys().hasOnly(['title', 'priority', 'tags', 'notes'])
+        && item.title is string
+        && item.title.size() >= 1
+        && item.title.size() <= 200
+        && item.priority in ['high', 'medium', 'low']
+        && isValidTagsList(item.tags)
+        && item.notes is string
+        && item.notes.size() <= 500;
+    }
+
+    function isValidTemplateTasksList(tasks) {
+      return tasks is list
+        && tasks.size() >= 1
+        && tasks.size() <= 10
+        && (tasks.size() < 1 || isValidTemplateTaskItem(tasks[0]))
+        && (tasks.size() < 2 || isValidTemplateTaskItem(tasks[1]))
+        && (tasks.size() < 3 || isValidTemplateTaskItem(tasks[2]))
+        && (tasks.size() < 4 || isValidTemplateTaskItem(tasks[3]))
+        && (tasks.size() < 5 || isValidTemplateTaskItem(tasks[4]))
+        && (tasks.size() < 6 || isValidTemplateTaskItem(tasks[5]))
+        && (tasks.size() < 7 || isValidTemplateTaskItem(tasks[6]))
+        && (tasks.size() < 8 || isValidTemplateTaskItem(tasks[7]))
+        && (tasks.size() < 9 || isValidTemplateTaskItem(tasks[8]))
+        && (tasks.size() < 10 || isValidTemplateTaskItem(tasks[9]));
+    }
+
+    function isValidTaskTemplate(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'category', 'accessLevel',
+          'isPublished', 'tasks', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'category', 'accessLevel',
+          'isPublished', 'tasks', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 60
+        && data.accessLevel in ['free', 'vip']
+        && data.isPublished is bool
+        && isValidTemplateTasksList(data.tasks)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // User Profiles & 4-Tier RBAC (PII protected: owner or verified admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId)
+        && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'active'
+        && (!('vipPlan' in incoming()) || incoming().vipPlan == null)
+        && (!('vipApprovedAt' in incoming()) || incoming().vipApprovedAt == null)
+        && (
+          incoming().role == 'customer'
+          || (isBootstrappedAdmin() && incoming().role == 'admin')
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'fullName', 'vipPlan', 'vipApprovedAt', 'updatedAt'
+            ])
+            && (userId != request.auth.uid || (incoming().role == 'admin' && incoming().status == 'active'))
+          )
+          || (
+            request.auth.uid == userId
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Operational Staff Task Queue (Admin assigns, Staff executes — zero customer PII)
+    match /staffTasks/{itemId} {
+      allow get: if isValidId(itemId)
+        && (
+          isAdmin()
+          || (isActiveStaff() && existing().assigneeId == request.auth.uid)
+        );
+      allow list: if isAdmin()
+        || (isActiveStaff() && resource.data.assigneeId == request.auth.uid);
+
+      allow create: if isAdmin()
+        && isValidId(itemId)
+        && isValidStaffTask(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(userDocPath(incoming().assigneeId))
+        && get(userDocPath(incoming().assigneeId)).data.role in ['user', 'admin']
+        && get(userDocPath(incoming().assigneeId)).data.status == 'active';
+
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidStaffTask(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'status', 'priority',
+              'assigneeId', 'assigneeName', 'dueAt', 'staffNote', 'updatedAt'
+            ])
+            && (
+              incoming().assigneeId == existing().assigneeId
+              || (
+                exists(userDocPath(incoming().assigneeId))
+                && get(userDocPath(incoming().assigneeId)).data.role in ['user', 'admin']
+                && get(userDocPath(incoming().assigneeId)).data.status == 'active'
+              )
+            )
+          )
+          || (
+            isActiveStaff()
+            && existing().assigneeId == request.auth.uid
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'staffNote', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
     match /users/{userId}/tasks/{taskId} {
       allow get: if isVerifiedOwner(userId) && isValidId(taskId);
       allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
@@ -230,6 +536,163 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'notificationsEnabled', 'updatedAt']);
 
       allow delete: if isVerifiedOwner(userId) && prefId == 'settings';
+    }
+
+    // Two-Step VIP Upgrade Requests (zero email PII; Staff reviews, Admin approves)
+    match /upgradeRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && (
+          isAdmin()
+          || isActiveStaff()
+          || isVerifiedOwner(existing().userId)
+        );
+      allow list: if isAdmin()
+        || isActiveStaff()
+        || isVerifiedOwner(resource.data.userId);
+
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidUpgradeRequest(incoming())
+        && isVerifiedOwner(incoming().userId)
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.role == 'customer'
+        && incoming().status == 'pending'
+        && incoming().reviewNote == ''
+        && incoming().reviewedBy == null
+        && incoming().approvedBy == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidUpgradeRequest(incoming())
+        && incoming().userId == existing().userId
+        && incoming().userName == existing().userName
+        && incoming().plan == existing().plan
+        && incoming().price == existing().price
+        && incoming().reason == existing().reason
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().status in ['recommended', 'approved', 'rejected']
+            && (
+              (incoming().status in ['approved', 'rejected'] && incoming().approvedBy == request.auth.uid)
+              || (incoming().status == 'recommended' && incoming().reviewedBy == request.auth.uid)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewNote', 'reviewedBy', 'approvedBy', 'updatedAt'
+            ])
+          )
+          || (
+            isActiveStaff()
+            && existing().status in ['pending', 'recommended']
+            && incoming().status in ['recommended', 'rejected']
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().approvedBy == existing().approvedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewNote', 'reviewedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(requestId)
+        && (
+          isAdmin()
+          || (isVerifiedOwner(existing().userId) && existing().status == 'pending')
+        );
+    }
+
+    // Support Tickets (zero email PII; verified creator role snapshot)
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId)
+        && (
+          isAdmin()
+          || isActiveStaff()
+          || isVerifiedOwner(existing().userId)
+        );
+      allow list: if isAdmin()
+        || isActiveStaff()
+        || isVerifiedOwner(resource.data.userId);
+
+      allow create: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && isVerifiedOwner(incoming().userId)
+        && exists(userDocPath(request.auth.uid))
+        && incoming().userRole == get(userDocPath(request.auth.uid)).data.role
+        && incoming().status == 'open'
+        && incoming().staffReply == ''
+        && incoming().handledBy == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().userId == existing().userId
+        && incoming().userName == existing().userName
+        && incoming().userRole == existing().userRole
+        && incoming().subject == existing().subject
+        && incoming().category == existing().category
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && (incoming().handledBy == request.auth.uid || incoming().handledBy == existing().handledBy)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'staffReply', 'handledBy', 'updatedAt'
+            ])
+          )
+          || (
+            isActiveStaff()
+            && existing().status in ['open', 'in_progress', 'resolved']
+            && incoming().handledBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'staffReply', 'handledBy', 'updatedAt'
+            ])
+          )
+          || (
+            isVerifiedOwner(existing().userId)
+            && existing().status in ['open', 'in_progress', 'resolved']
+            && incoming().status == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Reusable TodoX Task Templates (published readable publicly; Staff edits without delete; Admin full CRUD)
+    match /taskTemplates/{templateId} {
+      allow get: if isValidId(templateId)
+        && (existing().isPublished == true || isActiveStaff() || isAdmin());
+      allow list: if resource.data.isPublished == true || isActiveStaff() || isAdmin();
+
+      allow create: if (isActiveStaff() || isAdmin())
+        && isValidId(templateId)
+        && isValidTaskTemplate(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if (isActiveStaff() || isAdmin())
+        && isValidId(templateId)
+        && isValidTaskTemplate(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'accessLevel',
+          'isPublished', 'tasks', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(templateId);
     }
   }
 }

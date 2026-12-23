@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Flag,
+  Lock,
   Plus,
   Repeat,
   Tag,
@@ -24,7 +25,14 @@ import {
   RecurrenceConfig,
 } from "@/lib/data";
 
-const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
+const AddTask = ({
+  onCreateTask,
+  inputRef,
+  availableTags = [],
+  isVip = false,
+  onRequireVip,
+  taskQuotaReached = false,
+}) => {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("medium");
   const [recurrence, setRecurrence] = useState("none");
@@ -56,6 +64,10 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
   };
 
   const handleAddSubtask = () => {
+    if (!isVip) {
+      onRequireVip?.("Danh sách công việc con (subtasks)");
+      return;
+    }
     const clean = subtaskDraft.trim().slice(0, MAX_SUBTASK_LENGTH);
     if (!clean) return;
     if (subtasks.length >= MAX_SUBTASKS_COUNT) {
@@ -75,6 +87,10 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isVip && taskQuotaReached) {
+      onRequireVip?.("Không giới hạn số lượng công việc đang làm");
+      return;
+    }
     const trimmed = title.trim();
     if (!trimmed) {
       toast.error("Vui lòng nhập nội dung công việc.");
@@ -94,9 +110,9 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
       finalTags.push(pendingTag);
     }
 
-    const finalSubtasks = [...subtasks];
+    const finalSubtasks = isVip ? [...subtasks] : [];
     const pendingSub = subtaskDraft.trim().slice(0, MAX_SUBTASK_LENGTH);
-    if (pendingSub && finalSubtasks.length < MAX_SUBTASKS_COUNT) {
+    if (isVip && pendingSub && finalSubtasks.length < MAX_SUBTASKS_COUNT) {
       finalSubtasks.push({
         id: crypto.randomUUID(),
         title: pendingSub,
@@ -106,15 +122,16 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
 
     setSubmitting(true);
     try {
-      await onCreateTask({
+      const created = await onCreateTask({
         title: trimmed.slice(0, MAX_TITLE_LENGTH),
         notes: notes.slice(0, MAX_NOTES_LENGTH),
         priority,
-        recurrence,
+        recurrence: isVip ? recurrence : "none",
         dueAt: dueAt || null,
         tags: finalTags,
         subtasks: finalSubtasks,
       });
+      if (created === false) return;
       setTitle("");
       setPriority("medium");
       setRecurrence("none");
@@ -178,21 +195,33 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
             </select>
           </label>
 
-          <label className="inline-flex items-center gap-1.5 text-muted-foreground">
-            <Repeat className="size-3.5 shrink-0" />
-            <span>Lặp:</span>
-            <select
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value)}
-              className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+          {isVip ? (
+            <label className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Repeat className="size-3.5 shrink-0" />
+              <span>Lặp:</span>
+              <select
+                value={recurrence}
+                onChange={(e) => setRecurrence(e.target.value)}
+                className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              >
+                {Object.entries(RecurrenceConfig).map(([key, cfg]) => (
+                  <option key={key} value={key}>
+                    {cfg.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRequireVip?.("Công việc lặp lại định kỳ")}
+              className="inline-flex items-center gap-1.5 h-8 rounded-md border border-border bg-background px-2.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             >
-              {Object.entries(RecurrenceConfig).map(([key, cfg]) => (
-                <option key={key} value={key}>
-                  {cfg.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <Repeat className="size-3.5 shrink-0" />
+              <span>Lặp lại</span>
+              <Lock className="size-3 text-[hsl(var(--warning))] shrink-0" />
+            </button>
+          )}
 
           <label className="inline-flex items-center gap-1.5 text-muted-foreground">
             <Calendar className="size-3.5 shrink-0" />
@@ -270,58 +299,86 @@ const AddTask = ({ onCreateTask, inputRef, availableTags = [] }) => {
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-muted-foreground block">
-                Công việc con ({subtasks.length}/{MAX_SUBTASKS_COUNT})
+              <span className="text-muted-foreground inline-flex items-center gap-1.5">
+                <span>
+                  Công việc con ({subtasks.length}/{MAX_SUBTASKS_COUNT})
+                </span>
+                {!isVip && (
+                  <Lock className="size-3 text-[hsl(var(--warning))] shrink-0" />
+                )}
               </span>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  maxLength={MAX_SUBTASK_LENGTH}
-                  value={subtaskDraft}
-                  onChange={(e) => setSubtaskDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddSubtask();
-                    }
-                  }}
-                  placeholder="Nhập bước con rồi Enter..."
-                  className="h-8 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={handleAddSubtask}
-                  disabled={!subtaskDraft.trim()}
-                  className="h-8 px-2.5 text-xs cursor-pointer"
-                >
-                  Thêm
-                </Button>
-              </div>
-              {subtasks.length > 0 && (
-                <ul className="space-y-1 max-h-24 overflow-y-auto pt-1">
-                  {subtasks.map((s) => (
-                    <li
-                      key={s.id}
-                      className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2 py-1"
-                    >
-                      <span className="truncate text-foreground">{s.title}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSubtasks((prev) =>
-                            prev.filter((item) => item.id !== s.id)
-                          )
+              {isVip ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={MAX_SUBTASK_LENGTH}
+                      value={subtaskDraft}
+                      onChange={(e) => setSubtaskDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddSubtask();
                         }
-                        className="text-muted-foreground hover:text-destructive cursor-pointer"
-                        aria-label={`Xóa bước ${s.title}`}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                      }}
+                      placeholder="Nhập bước con rồi Enter..."
+                      className="h-8 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={handleAddSubtask}
+                      disabled={!subtaskDraft.trim()}
+                      className="h-8 px-2.5 text-xs cursor-pointer"
+                    >
+                      Thêm
+                    </Button>
+                  </div>
+                  {subtasks.length > 0 && (
+                    <ul className="space-y-1 max-h-24 overflow-y-auto pt-1">
+                      {subtasks.map((s) => (
+                        <li
+                          key={s.id}
+                          className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2 py-1"
+                        >
+                          <span className="truncate text-foreground">
+                            {s.title}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSubtasks((prev) =>
+                                prev.filter((item) => item.id !== s.id)
+                              )
+                            }
+                            className="text-muted-foreground hover:text-destructive cursor-pointer"
+                            aria-label={`Xóa bước ${s.title}`}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-md border border-border bg-background p-3 flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">
+                    Chia nhỏ việc thành checklist là tính năng VIP.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      onRequireVip?.("Danh sách công việc con (subtasks)")
+                    }
+                    className="h-7 px-2.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Mở khóa
+                  </Button>
+                </div>
               )}
             </div>
           </div>

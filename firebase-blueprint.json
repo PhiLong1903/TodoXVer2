@@ -1,5 +1,154 @@
 {
   "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing 4-tier RBAC role (customer, vip, user, admin), account status, optional VIP plan metadata, full name, and email in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address from Firebase Auth",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Display name entered during registration or synced from Google Auth",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "user", "vip", "customer"],
+          "description": "RBAC role controlling TodoX tier access and management consoles"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "locked", "disabled"],
+          "description": "Account status controlling workspace access"
+        },
+        "vipPlan": {
+          "type": "string",
+          "enum": ["monthly", "yearly"],
+          "description": "Optional active VIP plan identifier (null when not subscribed)"
+        },
+        "vipApprovedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when Admin approved VIP membership (null if none)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "fullName",
+        "role",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffTask": {
+      "title": "StaffTask",
+      "description": "Operational task assigned by an admin to a staff member (role: user) without exposing customer PII.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Operational task title",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Operational instructions or acceptance criteria",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "completed"],
+          "description": "Execution status of the assigned task"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Task urgency level"
+        },
+        "assigneeId": {
+          "type": "string",
+          "description": "UID of the assigned staff member or admin",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assigneeName": {
+          "type": "string",
+          "description": "Snapshot display name of the assigned staff member",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who created the assignment",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dueAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional deadline timestamp (null if unset)"
+        },
+        "staffNote": {
+          "type": "string",
+          "description": "Progress note submitted by the assigned staff member",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "status",
+        "priority",
+        "assigneeId",
+        "assigneeName",
+        "createdBy",
+        "dueAt",
+        "staffNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Task": {
       "title": "Task",
       "description": "A personal task owned by an authenticated TodoX user with subtasks, notes, recurrence, Kanban column, soft-delete trash timestamp, Pomodoro tracking, priority, due date, tags, and manual sort order.",
@@ -134,20 +283,279 @@
         "notificationsEnabled",
         "updatedAt"
       ]
+    },
+    "UpgradeRequest": {
+      "title": "UpgradeRequest",
+      "description": "VIP upgrade request submitted by a Free customer. Staff reviews and marks recommended/rejected; Admin performs final approval to promote users/{uid}.role to 'vip'. Zero email PII.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the requesting customer",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name snapshot of the requesting customer",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["monthly", "yearly"],
+          "description": "Requested VIP plan tier"
+        },
+        "price": {
+          "type": "number",
+          "description": "Authoritative demo plan price in VND (49000 monthly, 399000 yearly)"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional note explaining upgrade need",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "recommended", "approved", "rejected"],
+          "description": "Two-step approval workflow status"
+        },
+        "reviewNote": {
+          "type": "string",
+          "description": "Reviewer or Admin note shown back to the customer",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "UID of Staff/Admin who triaged the request (null if unreviewed)"
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "UID of Admin who performed final approval/rejection (null if not finalized)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "plan",
+        "price",
+        "reason",
+        "status",
+        "reviewNote",
+        "reviewedBy",
+        "approvedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support ticket managed by Staff and Admins with zero email PII. VIP tickets are visually prioritized.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the ticket creator",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name snapshot of the ticket creator",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["customer", "vip", "user", "admin"],
+          "description": "Authoritative creator role snapshot verified in rules"
+        },
+        "subject": {
+          "type": "string",
+          "description": "Short ticket title",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "feature", "account", "vip", "other"],
+          "description": "Support topic category"
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed problem description",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Ticket urgency priority"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_progress", "resolved", "closed"],
+          "description": "Ticket resolution status"
+        },
+        "staffReply": {
+          "type": "string",
+          "description": "Latest response from Staff or Admin",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "handledBy": {
+          "type": "string",
+          "description": "UID of Staff/Admin who responded (null if unhandled)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userRole",
+        "subject",
+        "category",
+        "message",
+        "priority",
+        "status",
+        "staffReply",
+        "handledBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaskTemplate": {
+      "title": "TaskTemplate",
+      "description": "Reusable TodoX task checklist template managed by Staff (create/edit) and Admin (full CRUD including delete).",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Template title",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "description": "Template overview",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "description": "Template category label",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "accessLevel": {
+          "type": "string",
+          "enum": ["free", "vip"],
+          "description": "Whether the template is available to Free users or VIP members only"
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Public visibility flag for /templates library"
+        },
+        "tasks": {
+          "type": "array",
+          "description": "Bounded list of 1..10 preset tasks ({ title, priority, tags, notes })"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of creator (staff or admin)",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "category",
+        "accessLevel",
+        "isPublished",
+        "tasks",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User profile document holding 4-tier RBAC role, optional VIP metadata, and account status (PII restricted to owner and verified admin)"
+    },
     "/users/{userId}/tasks/{taskId}": {
       "schema": {
         "$ref": "#/entities/Task"
       },
-      "description": "Private personal tasks collection scoped strictly to the owning user"
+      "description": "Private personal tasks collection scoped strictly to the owning verified active user"
     },
     "/users/{userId}/preferences/{prefId}": {
       "schema": {
         "$ref": "#/entities/UserPreferences"
       },
       "description": "Private user workspace preferences document (settings)"
+    },
+    "/staffTasks/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/StaffTask"
+      },
+      "description": "Operational work queue assigned by verified admins to active staff members"
+    },
+    "/upgradeRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/UpgradeRequest"
+      },
+      "description": "Customer VIP upgrade requests reviewed by Staff and approved by Admin (zero email PII)"
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": {
+        "$ref": "#/entities/SupportTicket"
+      },
+      "description": "User support tickets handled by Staff and Admins (zero email PII; VIP visually prioritized)"
+    },
+    "/taskTemplates/{templateId}": {
+      "schema": {
+        "$ref": "#/entities/TaskTemplate"
+      },
+      "description": "Reusable TodoX task templates published publicly; Staff edits without delete, Admin has full CRUD"
     }
   }
 }

@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router";
 import {
   ArrowRight,
   CalendarClock,
@@ -19,26 +20,49 @@ const AuthLanding = ({ onSignIn, signingIn, theme, onToggleTheme }) => {
           <span className="text-xl font-bold tracking-tight font-display whitespace-nowrap shrink-0">
             TodoX
           </span>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="whitespace-nowrap shrink-0"
+            >
+              <Link to="/templates">Mẫu công việc</Link>
+            </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={onToggleTheme}
-              className="gap-2 whitespace-nowrap shrink-0"
+              className="gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               aria-label="Chuyển đổi giao diện Sáng hoặc Tối"
             >
               {theme === "dark" ? (
                 <>
                   <Sun className="size-4" />
-                  <span>Sáng</span>
+                  <span className="hidden sm:inline">Sáng</span>
                 </>
               ) : (
                 <>
                   <Moon className="size-4" />
-                  <span>Tối</span>
+                  <span className="hidden sm:inline">Tối</span>
                 </>
               )}
+            </Button>
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap shrink-0"
+            >
+              <Link to="/login">Đăng nhập</Link>
+            </Button>
+            <Button
+              asChild
+              size="sm"
+              className="whitespace-nowrap shrink-0"
+            >
+              <Link to="/register">Đăng ký</Link>
             </Button>
           </div>
         </div>
@@ -56,24 +80,40 @@ const AuthLanding = ({ onSignIn, signingIn, theme, onToggleTheme }) => {
               tài khoản riêng của bạn.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Button
+                asChild
+                size="lg"
+                className="gap-2.5 px-6 h-11 font-medium whitespace-nowrap shrink-0"
+              >
+                <Link to="/login">
+                  <span>Đăng nhập Email</span>
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
               <Button
                 type="button"
+                variant="outline"
                 size="lg"
                 onClick={onSignIn}
                 disabled={signingIn}
-                className="gap-2.5 px-6 h-11 font-medium whitespace-nowrap shrink-0"
+                className="gap-2 px-5 h-11 font-medium whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>
                   {signingIn ? "Đang kết nối..." : "Đăng nhập bằng Google"}
                 </span>
-                <ArrowRight className="size-4" />
               </Button>
-              <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                <ShieldCheck className="size-4 text-success shrink-0" />
-                Dữ liệu riêng tư theo tài khoản
-              </span>
+              <Link
+                to="/register"
+                className="text-sm font-medium text-primary hover:underline underline-offset-2 whitespace-nowrap shrink-0 px-1"
+              >
+                Tạo tài khoản mới
+              </Link>
             </div>
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <ShieldCheck className="size-4 text-success shrink-0" />
+              Dữ liệu riêng tư theo tài khoản và phân quyền vai trò
+            </p>
           </div>
 
           <div className="lg:col-span-5 rounded-xl border border-border bg-card p-6 space-y-5">
